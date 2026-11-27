@@ -1,0 +1,60 @@
+{
+  "name": "barq-desktop",
+  "productName": "Barq",
+  "version": "1.0.0",
+  "description": "برق — نقل الملفات بين الحاسوب والجوال بسرعة البرق",
+  "main": "main.js",
+  "author": "Barq",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/core.test.js && node test/engine.test.js",
+    "dist": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:ia32": "electron-builder --win nsis --ia32 --publish never"
+  },
+  "devDependencies": {
+    "electron": "22.3.27",
+    "electron-builder": "24.13.3"
+  },
+  "build": {
+    "appId": "sa.barq.desktop",
+    "productName": "Barq",
+    "copyright": "Barq",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "artifactName": "Barq-Setup-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Barq-Portable-${arch}.${ext}"
+    },
+    "electronLanguages": [
+      "ar",
+      "en-US"
+    ],
+    "compression": "maximum"
+  }
+}

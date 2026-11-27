@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; script-src 'self'">
+  <title>برق</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="side">
+      <div class="brand">
+        <span class="mark"><svg viewBox="0 0 56 96"><path d="M36 0L0 54h24L18 96l38-58H32z"/></svg></span>
+        <span class="wordmark">برق</span>
+      </div>
+      <div id="selfcard" class="selfcard slash bordered"></div>
+      <div class="sechead">
+        <h3>الأجهزة القريبة</h3>
+        <button class="iconbtn" data-act="refresh" title="تحديث" aria-label="تحديث"><svg class="ic" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19 4v4.5h-4.5"/></svg></button>
+      </div>
+      <div id="peers"></div>
+      <div class="sidefoot">تطوير عبدالوهاب بن العارف</div>
+    </aside>
+    <main id="main"></main>
+  </div>
+  <div id="overlay"></div>
+  <div id="dropveil"><div class="frame"></div><div class="big">أفلت الملفات هنا</div></div>
+  <div id="toast" class="slash bordered"></div>
+  <script src="app.js"></script>
+</body>
+</html>
