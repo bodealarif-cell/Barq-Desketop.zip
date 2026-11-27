@@ -1,0 +1,61 @@
+name: Build Barq Desktop
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # لازم لنشر رابط التحميل (Release)
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  build:
+    name: Build Windows installers
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: npm
+      - run: npm ci
+      # 64 بت: مثبّت + نسخة محمولة (بدون تثبيت)
+      - run: npx electron-builder --win nsis portable --x64 --publish never
+      # 32 بت: لأجهزة ويندوز القديمة
+      - run: npx electron-builder --win nsis --ia32 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Barq-Desktop-Windows
+          path: |
+            dist/Barq-Setup-x64.exe
+            dist/Barq-Setup-ia32.exe
+            dist/Barq-Portable-x64.exe
+
+      # رابط تحميل مباشر ثابت (من الفرع الرئيسي أو عند التشغيل اليدوي)
+      - name: Publish download link (Release)
+        if: github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest \
+            dist/Barq-Setup-x64.exe dist/Barq-Setup-ia32.exe dist/Barq-Portable-x64.exe \
+            --title "Barq Desktop (آخر نسخة)" \
+            --notes "برنامج برق لويندوز 7 وأعلى. بُني من الإيداع ${GITHUB_SHA::7}" \
+            --target "$GITHUB_SHA" \
+            --latest
