@@ -136,6 +136,10 @@ function wireIpc() {
   h('state:get', () => engine.getState());
   h('peers:refresh', () => engine.refresh());
   h('pair:info', () => engine.pairInfo());
+  // شبكة الحاسوب: تشغيل/إيقاف/جلسة جديدة (باسورد جديد كل جلسة)
+  h('hotspot:start', async () => { try { return await engine.startHotspot(); } catch (e) { return { error: e.message }; } });
+  h('hotspot:stop', async () => { try { return await engine.stopHotspot(); } catch (e) { return { error: e.message }; } });
+  h('hotspot:new', async () => { try { return await engine.newHotspotSession(); } catch (e) { return { error: e.message }; } });
   h('peer:manual', async (text) => engine.addManual(String(text)));
   h('files:pick', async () => {
     const r = await dialog.showOpenDialog(win, { title: 'اختر الملفات', properties: ['openFile', 'multiSelections'] });
@@ -195,7 +199,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   engine = new Engine({ configDir: app.getPath('userData'), downloadDir: path.join(app.getPath('downloads'), 'Barq') });
   wireIpc();
-  ['peers', 'offer', 'offer-closed', 'transfer', 'received', 'settings'].forEach((ev) => engine.on(ev, (p) => push(ev, p)));
+  ['peers', 'offer', 'offer-closed', 'transfer', 'received', 'settings', 'joined', 'paired'].forEach((ev) => engine.on(ev, (p) => push(ev, p)));
   let lastPhase = 'idle';
   engine.on('transfer', (t) => {
     if (t.phase !== lastPhase) {

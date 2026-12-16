@@ -271,11 +271,48 @@
     ov.classList.add('on');
   }
 
+  function wifiCard(w) {
+    return '<div class="codebox slash bordered" style="text-align:right"><span class="k">شبكة الحاسوب</span>' +
+      '<div class="v" style="font-size:15px;line-height:2">' +
+      '<div>الاسم: <b class="num" style="color:var(--volt)">' + esc(w.ssid) + '</b></div>' +
+      '<div>الباسورد: <b class="num" style="color:var(--volt)">' + esc(w.pass) + '</b></div>' +
+      '</div></div>';
+  }
+
   function showQr() {
-    var code = S.pair && S.pair.code ? '<div style="text-align:center"><div class="codebox slash bordered"><span class="k">كود الاتصال (لحاسوب آخر)</span><span class="v">' + esc(S.pair.code) + '</span></div></div>' : '';
-    modal('<div class="dialog wide slash bordered"><h2>ربط الجوال</h2><div class="lead">افتح برق على الجوال ← أيقونة الحاسوب ← مسح QR</div>' +
-      '<div class="qrwrap"><div class="qrcard">' + qrHtml(340) + '</div></div>' + code +
-      '<div class="btns"><button class="btn ghost" data-act="closeModal"><span>إغلاق</span></button></div></div>');
+    var p = S.pair, w = (p && p.wifi) || {};
+    var code = p && p.code ? '<div style="text-align:center;margin-top:10px"><div class="codebox slash bordered"><span class="k">كود الاتصال (لحاسوب آخر)</span><span class="v">' + esc(p.code) + '</span></div></div>' : '';
+    // overflow-y عشان لو الشاشة قصيرة المحتوى يتزحلق بدل ما الأزرار تتقص
+    var head = '<div class="dialog wide slash bordered" style="overflow-y:auto"><h2>ربط الجوال</h2>';
+    var close = '<button class="btn ghost" data-act="closeModal"><span>إغلاق</span></button>';
+
+    if (w.paired) {
+      modal(head + '<div class="lead">تم الاقتران: تطبيق برق على الجوال أكّد الاتصال، والرمز اتشال.</div>' +
+        '<div class="mute" style="margin-top:10px">لربط جوال تاني، اعمل شبكة جديدة بباسورد جديد.</div>' + code +
+        '<div class="btns">' + (w.supported ? '<button class="btn" data-act="wifiNew"><span>شبكة جديدة</span></button>' : '') +
+        '<button class="btn ghost" data-act="wifiStop"><span>إيقاف الشبكة</span></button>' + close + '</div></div>');
+      return;
+    }
+
+    if (w.active) {
+      // الجوال دخل الشبكة ≠ اقتران: الرمز يفضل ظاهر لحد ما تطبيق برق نفسه يأكّد الاتصال
+      var joined = w.joined
+        ? '<div class="mute" style="margin-top:10px;color:var(--arc)">الجوال دخل الشبكة' + (w.joinedPeer ? ' (' + esc(w.joinedPeer) + ')' : '') + ' — مستني تأكيد الاقتران من تطبيق برق. سيب الرمز ظاهر.</div>'
+        : '';
+      modal(head + '<div class="lead">امسح الرمز: فيه عنوان الحاسوب واسم شبكته وباسوردها.</div>' +
+        '<div class="qrwrap" style="margin:10px 0 4px"><div class="qrcard">' + qrHtml(240) + '</div></div>' + wifiCard(w) + joined +
+        '<div class="btns"><button class="btn ghost" data-act="wifiNew"><span>شبكة جديدة</span></button>' +
+        '<button class="btn ghost" data-act="wifiStop"><span>إيقاف</span></button>' + close + '</div></div>');
+      return;
+    }
+
+    var hint = w.supported
+      ? '<div class="lead">الرمز لوحده بيوصّل الجوال بعنوان الحاسوب، وبيحتاج الجهازين على نفس الشبكة. لو شغّلت شبكة الحاسوب، الرمز هيبقى فيه اسمها وباسوردها والجوال هيدخل عليها لوحده.</div>'
+      : '<div class="lead">الرمز لوحده بيوصّل الجوال بعنوان الحاسوب. شبكة الحاسوب متاحة من ويندوز 10 وأحدث.</div>';
+    var err = w.error ? '<div class="mute" style="color:#FF6B5B;margin-top:10px">' + esc(w.error) + '</div>' : '';
+    modal(head + hint + '<div class="qrwrap"><div class="qrcard">' + qrHtml(320) + '</div></div>' + code + err +
+      '<div class="btns">' + (w.supported ? '<button class="btn" data-act="wifiStart"><span>تشغيل شبكة الحاسوب</span></button>' : '') +
+      close + '</div></div>');
   }
 
   function showManual() {
@@ -349,6 +386,26 @@
     editName: function () { S.editingName = true; renderSelf(); },
     settings: function () { api.getSettings().then(function (c) { S.cfg = c; S.pair = c.pair; showSettings(); }); },
     qr: function () { api.pairInfo().then(function (p) { S.pair = p; showQr(); }); },
+    wifiStart: function () {
+      toast('بشغّل شبكة الحاسوب…');
+      api.hotspotStart().then(function (p) {
+        if (p && p.error) { toast(p.error); return; }
+        S.pair = p; showQr();
+        if (p && p.wifi && p.wifi.error) toast(p.wifi.error);
+        else if (p && p.wifi && p.wifi.active) toast('شبكة الحاسوب شغّالة: ' + p.wifi.ssid);
+      });
+    },
+    wifiStop: function () {
+      api.hotspotStop().then(function (p) { if (p && p.error) toast(p.error); S.pair = p; showQr(); });
+    },
+    wifiNew: function () {
+      toast('بجيب شبكة وباسورد جديدين…');
+      api.hotspotNew().then(function (p) {
+        if (p && p.error) { toast(p.error); return; }
+        S.pair = p; showQr();
+        if (p && p.wifi && p.wifi.error) toast(p.wifi.error);
+      });
+    },
     manual: function () { api.pairInfo().then(function (p) { S.pair = p; showManual(); }); },
     closeModal: closeModal,
     manualGo: function () {
@@ -434,6 +491,24 @@
   api.onOffer(function (o) { S.offer = o; showOffer(); });
   api.onOfferClosed(function (id) { if (S.offer && S.offer.id === id) { S.offer = null; showOffer(); } });
   api.onReceived(function () { loadReceived(); });
+  // جهاز دخل الشبكة: مش اقتران — الرمز يفضل ظاهر
+  api.onJoined(function (e) {
+    api.pairInfo().then(function (p) {
+      S.pair = p;
+      var m = $('modal');
+      if (m && m.classList.contains('on')) showQr();
+      toast('الجوال دخل الشبكة' + (e && e.peerName ? ': ' + e.peerName : '') + ' — مستني تأكيد الاقتران');
+    });
+  });
+  // الاقتران اتأكد من تطبيق برق نفسه: الرمز يتشال من الشاشة
+  api.onPaired(function (e) {
+    api.pairInfo().then(function (p) {
+      S.pair = p;
+      var m = $('modal');
+      if (m && m.classList.contains('on')) showQr(); else if (S.transfer.phase === 'idle' && S.tab === 'send' && !S.peers.length) renderMain();
+      toast('تم الاقتران' + (e && e.peerName ? ': ' + e.peerName : ''));
+    });
+  });
 
   api.getState().then(function (st) {
     S.self = st.self; S.transfer = st.transfer;
