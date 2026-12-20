@@ -2,6 +2,8 @@
 /**
  * الاقتران والاتصال المباشر:
  *  - رمز QR (للجوال): barq://c?v=1&i=<id>&h=<ip1,ip2>&p=<port>
+ *    وإذا كانت شبكة الحاسوب شغّالة: v=2&...&w=<اسم الشبكة>&k=<الباسورد>
+ *    (الصيغة 1 القديمة تفضل مقروءة عند الجوال، والصيغة 2 هي اللي بتخلي الجوال يدخل الشبكة لوحده)
  *  - كود الاتصال (لحاسوب آخر): 8 رموز "ABCD-EFGH" مشتقة من عنوان الشبكة (IPv4) + رمز تحقق
  *    يكشف أخطاء الكتابة. يكفي أن يكتب الطرف الآخر الكود (أو عنوان IP مباشرة) ليتصل.
  */
@@ -45,8 +47,16 @@ function decodeCode(text) {
   return [Math.floor(n / 16777216) % 256, Math.floor(n / 65536) % 256, Math.floor(n / 256) % 256, n % 256].join('.');
 }
 
-function buildPairUri({ id, addresses, port }) {
-  const q = ['v=1', 'i=' + encodeURIComponent(id), 'h=' + addresses.slice(0, 3).join(','), 'p=' + port];
+/**
+ * يبني رابط الاقتران. الصيغة 2 تُستعمل فقط لو فيه شبكة (اسم + باسورد صالح)،
+ * وغير كده تفضل الصيغة 1 زي ما هي — أي إصدار قديم من الجوال يقرأها عادي.
+ */
+function buildPairUri({ id, addresses, port, ssid = '', pass = '' }) {
+  const name = String(ssid || '').trim().slice(0, 32);
+  const secret = String(pass || '').slice(0, 63);
+  const hasWifi = name.length > 0 && secret.length >= 8;
+  const q = ['v=' + (hasWifi ? 2 : 1), 'i=' + encodeURIComponent(id), 'h=' + addresses.slice(0, 3).join(','), 'p=' + port];
+  if (hasWifi) q.push('w=' + encodeURIComponent(name), 'k=' + encodeURIComponent(secret));
   return 'barq://c?' + q.join('&');
 }
 
@@ -58,7 +68,12 @@ function parsePairUri(text) {
   const hosts = String(q.h || '').split(',').filter(isIPv4);
   const port = parseInt(q.p, 10);
   if (!hosts.length || !(port >= 1 && port <= 65535)) return null;
-  return { id: q.i || '', hosts, port };
+  const out = { id: q.i || '', hosts, port };
+  // الصيغة 2: شبكة الحاسوب (اختيارية)
+  const ssid = String(q.w || '').trim().slice(0, 32);
+  const pass = String(q.k || '').slice(0, 63);
+  if (ssid) { out.ssid = ssid; out.pass = pass; }
+  return out;
 }
 
 /** يقبل: كوداً، أو IP، أو IP:port، أو رابط QR. يرجع { host, port } أو null. */

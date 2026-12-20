@@ -9,6 +9,7 @@ const { Discovery, PeerBook, localAddresses } = require('./core/discovery');
 const { Receiver, SendSession } = require('./core/transfer');
 const { zipFolder } = require('./zip');
 const { parseTarget, buildPairUri, encodeAddress } = require('./pairing');
+const { Hotspot } = require('./hotspot');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -71,6 +72,7 @@ class Engine extends EventEmitter {
     this.t = this._idleTransfer();
     this.samples = [];
     this.timer = null;
+    this.hotspot = new Hotspot({ platform: process.platform });
   }
 
   /** مجلد الاستلام: المختار في الإعدادات أو الافتراضي (التنزيلات\Barq). */
@@ -81,9 +83,15 @@ class Engine extends EventEmitter {
     fs.mkdirSync(this.downloadDir, { recursive: true });
     this.port = await this.receiver.start(this.transferPortPref);
     this.discovery.listeningPort = this.port;
-    this.discovery.on('peer', (p) => { if (this.peerBook.seen(p)) this.emit('peers', this.peers()); });
+    this.discovery.on('peer', (p) => {
+      if (!this.peerBook.seen(p)) return;
+      this._notePeer(p);
+      this.emit('peers', this.peers());
+    });
     await this.discovery.start();
     this.discovery.probe();
+    // لو شبكة الحاسوب كانت شغّالة من جلسة قديمة، نعرف اسمها وباسوردها عشان الرمز يبقى صالح
+    this.hotspot.status().catch(() => {});
     this.prune = setInterval(() => {
       if (this.peerBook.prune()) this.emit('peers', this.peers());
     }, 2000);
@@ -238,6 +246,7 @@ class Engine extends EventEmitter {
   }
 
   _decide(offer) {
+    this._noteSession(offer);
     const trusted = this.config.data.trusted[offer.peerId];
     const begin = () => this._beginTransfer({
       direction: 'receive', peerName: offer.peerName, peerId: offer.peerId, count: offer.files.length,
@@ -268,14 +277,68 @@ class Engine extends EventEmitter {
   respondOffer(id, accept, trust = false) { const o = this.offers.get(id); if (o) o.finish(!!accept, !!trust); }
 
   // ───────── الاتصال المباشر والاقتران ─────────
-  /** بيانات رمز QR وكود الاتصال لهذا الحاسوب. */
+  /** بيانات رمز QR وكود الاتصال لهذا الحاسوب — ومعاها شبكة الحاسوب لو شغّالة. */
   pairInfo() {
     const addrs = localAddresses();
+    const hs = this.hotspot.state;
+    const active = !!(hs.active && hs.ssid && hs.pass);
     return {
       id: this.config.data.id, name: this.config.data.name, port: this.port, addresses: addrs,
-      uri: addrs.length ? buildPairUri({ id: this.config.data.id, addresses: addrs, port: this.port }) : '',
-      code: addrs.length ? encodeAddress(addrs[0]) : ''
+      uri: addrs.length
+        ? buildPairUri({ id: this.config.data.id, addresses: addrs, port: this.port, ssid: active ? hs.ssid : '', pass: active ? hs.pass : '' })
+        : '',
+      code: addrs.length ? encodeAddress(addrs[0]) : '',
+      wifi: {
+        supported: this.hotspot.supported, active, ssid: active ? hs.ssid : '', pass: active ? hs.pass : '',
+        joined: this.hotspot.joined, joinedPeer: hs.joinedPeerName || '',
+        paired: this.hotspot.paired, error: hs.error || ''
+      }
     };
+  }
+
+  // ───────── شبكة الحاسوب (هوت سبوت) ─────────
+  /** يشغّل شبكة الحاسوب بباسورد عشوائي جديد، ويستنى عنوان الشبكة يظهر قبل ما يبني الرمز. */
+  async startHotspot() {
+    const before = localAddresses();
+    const r = await this.hotspot.start();
+    if (r.ok) await this._waitForNewAddress(before, 8000);
+    return this.pairInfo();
+  }
+
+  async stopHotspot() { await this.hotspot.stop(); return this.pairInfo(); }
+
+  /** جلسة جديدة: اسم شبكة وباسورد جديدين (الجوال اللي دخل خلاص بيفضل متصل بالشبكة الحالية). */
+  async newHotspotSession() {
+    const before = localAddresses();
+    const r = await this.hotspot.restart();
+    if (r.ok) await this._waitForNewAddress(before, 8000);
+    return this.pairInfo();
+  }
+
+  /** يستنى عنوان الشبكة الجديد (عنوان الهوت سبوت عادة 192.168.137.1) قبل بناء الرمز. */
+  async _waitForNewAddress(before, ms) {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const now = localAddresses();
+      const fresh = now.filter((a) => before.indexOf(a) < 0);
+      if (fresh.length) return fresh[0];
+      if (now.some((a) => a.startsWith('192.168.137.'))) return '192.168.137.1';
+      if (Date.now() > deadline) return '';
+      await sleep(300);
+    }
+  }
+
+  /** جهاز برق ظهر على الشبكة: «دخل الشبكة» فقط — الرمز يفضل ظاهر لحد ما يجي اقتران حقيقي. */
+  _notePeer(peer) {
+    if (!this.hotspot.markJoined(peer && peer.id)) return;
+    if (peer && peer.name) this.hotspot.state.joinedPeerName = peer.name;
+    this.emit('joined', { peerId: (peer && peer.id) || '', peerName: (peer && peer.name) || '' });
+  }
+
+  /** جلسة برق حقيقية من الجوال (بروتوكول برق) — ده دليل الاقتران. */
+  _noteSession(offer) {
+    if (!this.hotspot.markPaired(offer && offer.peerId)) return;
+    this.emit('paired', { peerId: (offer && offer.peerId) || '', peerName: (offer && offer.peerName) || '' });
   }
 
   /** اتصال يدوي بجهاز آخر بكوده أو عنوانه (للحواسيب أو حين يفشل الاكتشاف التلقائي). */
